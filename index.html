@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title></title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+        "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: #f5f5f5;
+      color: #222;
+    }
+    .page {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 16px;
+    }
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      padding: 16px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+      margin-top: 16px;
+    }
+
+    /* 工具栏样式 */
+    .toolbar {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+    .tool-btn {
+      min-width: 32px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid #ddd;
+      background: #fafafa;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .tool-btn:active {
+      transform: scale(0.96);
+    }
+
+    /* 编辑区域 */
+    .editor {
+      width: 100%;
+      min-height: 220px;
+      padding: 10px;
+      font-size: 14px;
+      border-radius: 8px;
+      border: 1px solid #ddd;
+      outline: none;
+      background: #fff;
+      word-break: break-word;
+    }
+    .editor:focus {
+      border-color: #409eff;
+      box-shadow: 0 0 0 2px rgba(64,158,255,0.15);
+    }
+
+    /* 按钮 */
+    .btn {
+      display: inline-block;
+      border: none;
+      border-radius: 999px;
+      padding: 8px 18px;
+      font-size: 14px;
+      cursor: pointer;
+      background: #409eff;
+      color: #fff;
+      margin-top: 12px;
+    }
+    .btn.secondary {
+      background: #eee;
+      color: #333;
+      margin-left: 8px;
+    }
+    .btn:active { transform: scale(0.98); }
+
+    /* 输出链接区域 */
+    .output-group {
+      margin-top: 16px;
+    }
+    .output-input-wrap {
+      display: flex;
+      gap: 8px;
+    }
+    .output-input {
+      flex: 1;
+      padding: 8px;
+      font-size: 13px;
+      border-radius: 8px;
+      border: 1px solid #ddd;
+      background: #f9f9f9;
+    }
+
+    /* 查看模式文字 */
+    .viewer-text {
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 14px;
+      line-height: 1.7;
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+
+    <!-- 编辑模式 -->
+    <div class="card" id="editor-card">
+      <!-- 简单文字编辑工具栏 -->
+      <div class="toolbar">
+        <button type="button" class="tool-btn" data-cmd="bold">B</button>
+        <button type="button" class="tool-btn" data-cmd="italic">I</button>
+        <button type="button" class="tool-btn" data-cmd="underline">U</button>
+        <button type="button" class="tool-btn" data-cmd="insertUnorderedList">• 列表</button>
+        <button type="button" class="tool-btn" data-cmd="removeFormat">清除</button>
+      </div>
+
+      <!-- 可编辑区域（富文本） -->
+      <div id="editor" class="editor" contenteditable="true"></div>
+
+      <!-- 生成、清空、复制等按钮 -->
+      <button class="btn" id="generate-btn">生成</button>
+      <button class="btn secondary" id="clear-btn">清空</button>
+
+      <div class="output-group" id="result-group" style="display:none;">
+        <div class="output-input-wrap">
+          <input id="result-url" class="output-input" readonly />
+          <button class="btn secondary" id="copy-btn">复制</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 查看模式 -->
+    <div class="card" id="viewer-card" style="display:none;">
+      <div class="viewer-text" id="viewer-text"></div>
+    </div>
+
+  </div>
+
+  <script>
+    // --- Base64 编解码（支持中文） ---
+    function encodeTextToBase64(text) {
+      const encoder = new TextEncoder();
+      const uint8array = encoder.encode(text);
+      let binary = "";
+      uint8array.forEach(function (b) {
+        binary += String.fromCharCode(b);
+      });
+      return btoa(binary);
+    }
+
+    function decodeTextFromBase64(encoded) {
+      const binary = atob(encoded);
+      const len = binary.length;
+      const uint8array = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        uint8array[i] = binary.charCodeAt(i);
+      }
+      const decoder = new TextDecoder();
+      return decoder.decode(uint8array);
+    }
+
+    function switchToViewMode(html) {
+      document.getElementById("editor-card").style.display = "none";
+      document.getElementById("viewer-card").style.display = "block";
+      document.getElementById("viewer-text").innerHTML = html || "";
+    }
+
+    function switchToEditMode() {
+      document.getElementById("editor-card").style.display = "block";
+      document.getElementById("viewer-card").style.display = "none";
+    }
+
+    window.addEventListener("DOMContentLoaded", function () {
+      const hash = window.location.hash ? window.location.hash.substring(1) : "";
+      const editorCard = document.getElementById("editor-card");
+      const viewerCard = document.getElementById("viewer-card");
+      const editor = document.getElementById("editor");
+      const resultGroup = document.getElementById("result-group");
+      const resultUrlInput = document.getElementById("result-url");
+
+      // 如果有 hash，进入查看模式
+      if (hash) {
+        try {
+          const decoded = decodeTextFromBase64(decodeURIComponent(hash));
+          switchToViewMode(decoded);
+        } catch (e) {
+          switchToViewMode("解码失败");
+        }
+      } else {
+        switchToEditMode();
+      }
+
+      // 工具栏按钮：简单文字编辑
+      const toolbarButtons = document.querySelectorAll(".tool-btn");
+      toolbarButtons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const cmd = btn.getAttribute("data-cmd");
+          if (!cmd) return;
+          // 使用 execCommand 实现简单富文本
+          document.execCommand(cmd, false, null);
+          editor.focus();
+        });
+      });
+
+      // 生成链接
+      document.getElementById("generate-btn").addEventListener("click", function () {
+        const html = editor.innerHTML.trim();
+        if (!html) return;
+        try {
+          const encoded = encodeURIComponent(encodeTextToBase64(html));
+          const baseUrl = window.location.origin + window.location.pathname;
+          const fullUrl = baseUrl + "#" + encoded;
+          resultUrlInput.value = fullUrl;
+          resultGroup.style.display = "block";
+        } catch (e) {
+          alert("生成失败");
+        }
+      });
+
+      // 清空内容
+      document.getElementById("clear-btn").addEventListener("click", function () {
+        editor.innerHTML = "";
+        resultUrlInput.value = "";
+        resultGroup.style.display = "none";
+      });
+
+      // 复制链接
+      document.getElementById("copy-btn").addEventListener("click", function () {
+        if (!resultUrlInput.value) return;
+        resultUrlInput.select();
+        resultUrlInput.setSelectionRange(0, resultUrlInput.value.length);
+        document.execCommand("copy");
+      });
+    });
+  </script>
+</body>
+</html>
